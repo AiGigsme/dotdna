@@ -1,0 +1,31 @@
+{
+  "budgets": {
+    "c0fi": 5.0
+  },
+  "default_budget": 2.0,
+  "loop_guard": { "n": 20, "seconds": 10 },
+  "global_enabled": {
+    "skip": false,
+    "lock": false,
+    "inhibit": false,
+    "bittoss": false,
+    "shunt": false,
+    "plausibility": false,
+    "tap": true
+  },
+  "rules": [
+    {
+      "name": "no-shell",
+      "control": "lock",
+      "enabled": true,
+      "cap": "shell"
+    },
+    {
+      "name": "net-deny-bad-dest",
+      "control": "skip",
+      "enabled": true,
+      "cap": "network",
+      "match_fields": [["dest", "203.0.113.66"]]
+    }
+  ]
+}

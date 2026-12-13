@@ -9,6 +9,7 @@
 //! loop guard, correcting the Python `dot_auto.py` gaps A1–A8.
 
 pub mod alerts;
+pub mod config;
 pub mod dot;
 pub mod fence;
 pub mod meters;
@@ -18,6 +19,7 @@ pub mod store;
 pub mod watch;
 
 pub use alerts::{Alert, AlertSink};
+pub use config::{Config, LoopGuardConfig};
 pub use dot::{Action, Control, Decision, Dot, TraceContext};
 pub use fence::{DotBlocked, Fence, GuardError, GuardOutcome};
 pub use meters::{Meters, Trip};

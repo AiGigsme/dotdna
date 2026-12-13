@@ -498,6 +498,188 @@ fn verify_cmd(path: &str) -> ExitCode {
     }
 }
 
+/// Load operator config: `$DOTDNA_CONFIG` (must exist) or `./dotdna.json`
+/// (used only if present). Applied after seeding, before chain replay.
+fn apply_config(fence: &Fence) -> Result<(), String> {
+    let explicit = std::env::var("DOTDNA_CONFIG").ok();
+    let path = explicit.as_deref().unwrap_or("dotdna.json");
+    match dotdna::Config::load(path)? {
+        Some(cfg) => {
+            cfg.apply(fence);
+            println!("config: applied {path}");
+            Ok(())
+        }
+        None => {
+            if explicit.is_some() {
+                Err(format!("DOTDNA_CONFIG={path} but file does not exist"))
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Minimal HTTP client for status/emit (stdlib only, like the server).
+fn http_request(
+    base: &str,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> Result<(u16, String), String> {
+    let authority = base
+        .strip_prefix("http://")
+        .ok_or_else(|| format!("URL must be http:// (got {base}); https needs a proxy in front"))?;
+    let authority = authority.split('/').next().unwrap_or(authority);
+    let mut s =
+        TcpStream::connect(authority).map_err(|e| format!("connect {authority} failed: {e}"))?;
+    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+        body.len()
+    );
+    for (k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str(&format!("\r\n{body}"));
+    s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    let mut out = String::new();
+    s.read_to_string(&mut out).map_err(|e| e.to_string())?;
+    let status = out
+        .split_whitespace()
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0);
+    let body = out.split("\r\n\r\n").nth(1).unwrap_or("").to_owned();
+    Ok((status, body))
+}
+
+fn status_cmd() -> ExitCode {
+    let base = std::env::var("DOTDNA_URL").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+    let token = std::env::var("DOTDNA_TOKEN").unwrap_or_default();
+    let headers: Vec<(&str, &str)> = if token.is_empty() {
+        Vec::new()
+    } else {
+        vec![("X-DotDNA-Token", token.as_str())]
+    };
+    match http_request(&base, "GET", "/api/health", &headers, "") {
+        Ok((200, body)) => {
+            println!("server: {base} healthy: {body}");
+        }
+        Ok((status, body)) => {
+            println!("server: {base} returned {status}: {body}");
+            return ExitCode::from(2);
+        }
+        Err(e) => {
+            println!("server: {base} unreachable: {e}");
+            return ExitCode::from(2);
+        }
+    }
+    let store_path = std::env::var("DOTDNA_STORE").unwrap_or_else(|_| "dots.jsonl".into());
+    if std::path::Path::new(&store_path).exists() {
+        match summarize_store(&store_path) {
+            Ok(r) => {
+                for line in r.lines().take(2) {
+                    println!("{line}");
+                }
+            }
+            Err(e) => println!("store: {e}"),
+        }
+    } else {
+        println!("store: none at {store_path}");
+    }
+    let hb = format!("{store_path}.heartbeat");
+    match std::fs::metadata(&hb) {
+        Ok(m) => {
+            let age = m
+                .modified()
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .map(|d| d.as_secs());
+            println!(
+                "heartbeat: {hb} age={}s",
+                age.map(|s| s.to_string()).unwrap_or_else(|| "?".into())
+            );
+        }
+        Err(_) => println!("heartbeat: none at {hb}"),
+    }
+    ExitCode::SUCCESS
+}
+
+fn emit_cmd(args: &[String]) -> ExitCode {
+    let Some(event) = args.first() else {
+        println!(
+            "usage: dotdna emit <event> [--actor NAME] [--cap NAME] [--cpu NAME] [--field k=v]..."
+        );
+        return ExitCode::from(2);
+    };
+    let mut actor = "cli".to_owned();
+    let mut cap: Option<String> = None;
+    let mut cpu: Option<String> = None;
+    let mut fields = serde_json::Map::new();
+    let mut it = args[1..].iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--actor" => {
+                if let Some(v) = it.next() {
+                    actor = v.clone();
+                }
+            }
+            "--cap" => cap = it.next().cloned(),
+            "--cpu" => cpu = it.next().cloned(),
+            "--field" => {
+                if let Some(kv) = it.next()
+                    && let Some((k, v)) = kv.split_once('=')
+                {
+                    let val: serde_json::Value =
+                        serde_json::from_str(v).unwrap_or_else(|_| serde_json::json!(v));
+                    fields.insert(k.to_owned(), val);
+                }
+            }
+            other => {
+                println!("emit: unknown arg {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let base = std::env::var("DOTDNA_URL").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+    let token = std::env::var("DOTDNA_TOKEN").unwrap_or_default();
+    let actor_token = std::env::var("DOTDNA_ACTOR_TOKEN").unwrap_or_default();
+    let body = serde_json::json!({
+        "event": event, "actor": actor, "cap": cap, "cpu": cpu, "fields": fields,
+    })
+    .to_string();
+    let mut headers: Vec<(String, String)> = Vec::new();
+    if !token.is_empty() {
+        headers.push(("X-DotDNA-Token".into(), token.clone()));
+    }
+    if !actor_token.is_empty() {
+        headers.push(("X-DotDNA-Actor-Token".into(), actor_token.clone()));
+        if std::env::var("DOTDNA_SIGN").as_deref() == Ok("1") {
+            let sig = dotdna::server::hmac_sha256_hex(actor_token.as_bytes(), body.as_bytes());
+            headers.push(("X-DotDNA-Signature".into(), sig));
+        }
+    }
+    let refs: Vec<(&str, &str)> = headers
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    match http_request(&base, "POST", "/api/dot", &refs, &body) {
+        Ok((200, resp)) => {
+            println!("{resp}");
+            ExitCode::SUCCESS
+        }
+        Ok((status, resp)) => {
+            println!("emit failed ({status}): {resp}");
+            ExitCode::from(2)
+        }
+        Err(e) => {
+            println!("emit failed: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn watch_cmd(args: &[String]) -> ExitCode {
     let mut file: Option<String> = None;
     let mut from_start = false;
@@ -540,6 +722,10 @@ fn watch_cmd(args: &[String]) -> ExitCode {
         }
     };
     let fence = Fence::seeded(store).with_alerts(alerts_from_env());
+    if let Err(e) = apply_config(&fence) {
+        println!("config error: {e}");
+        return ExitCode::from(2);
+    }
     fence.replay();
     if let Some(b) = budget {
         fence.meters().lock().unwrap().set_default_budget(b);
@@ -643,9 +829,13 @@ fn serve_cmd() -> ExitCode {
         }
     };
     let fence = Arc::new(Fence::seeded(store).with_alerts(alerts_from_env()));
+    if let Err(e) = apply_config(&fence) {
+        println!("config error: {e}");
+        return ExitCode::from(2);
+    }
     fence.replay();
     println!(
-        "replayed {} dots from {path} (locks/spend/globals restored)",
+        "replayed {} dots from {path} (locks/spend/globals/rules restored)",
         fence.store_len()
     );
     // Dead-man heartbeat (B3): external watchers alarm on staleness.
@@ -722,7 +912,9 @@ commands:\n\
   report      ledger report for a dot store (default dots.jsonl)\n\
   verify      hash-chain verification only (exit 2 on tamper)\n\
   watch       tail an external JSONL log, enforce budgets, optional stop cmd\n\
-  alert-test  fire a blocked dot through the configured alert sinks";
+  alert-test  fire a blocked dot through the configured alert sinks\n\
+  status      check server health + store/heartbeat (DOTDNA_URL env)\n\
+  emit        POST one dot from the shell: emit <event> [--actor N] [--cap N] [--field k=v]";
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().collect();
@@ -737,6 +929,8 @@ fn main() -> ExitCode {
         Some("serve") | Some("manager") => serve_cmd(),
         Some("watch") => watch_cmd(&argv[2..]),
         Some("alert-test") => alert_test_cmd(),
+        Some("status") => status_cmd(),
+        Some("emit") => emit_cmd(&argv[2..]),
         Some(other) => {
             println!("{USAGE}");
             println!("unknown command: {other}");

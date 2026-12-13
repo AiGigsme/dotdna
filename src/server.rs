@@ -150,6 +150,8 @@ a{color:#4fd1a1}.bad{color:#ff5468}.ok{color:#4fd1a1}button{cursor:pointer}
 <button id=refresh>refresh</button> <span id=err style="color:#f2b64a"></span>
 <h3>controls (off = armed)</h3><div id=controls></div>
 <h3>frozen actors</h3><div id=locks></div>
+<p><input id=lockActor placeholder="actor to lock"> <button id=lockBtn>lock actor</button></p>
+<h3>spend by actor (USD)</h3><div id=spends></div>
 <table id=d></table>
 <script>
 const TK=()=>document.getElementById('t').value;
@@ -163,7 +165,10 @@ document.getElementById('locks').innerHTML=(pol.locks||[]).map(a=>a+' <button da
 document.querySelectorAll('#locks button').forEach(b=>b.onclick=async()=>{await api('/api/unlock',{actor:b.dataset.a});refresh()});
 let rows=(s.recent||[]).slice().reverse();
 document.getElementById('d').innerHTML='<tr><th>seq</th><th>event</th><th>actor</th><th>decision</th></tr>'+rows.map(d=>'<tr><td>'+d.seq+'</td><td>'+d.event+'</td><td>'+d.actor+'</td><td class="'+((d.action||'')==='pass'||(d.action||'')==='pass(armed)'?'ok':'bad')+'">'+(d.action||'')+'</td></tr>').join('')}
-document.getElementById('refresh').onclick=refresh;refresh();
+document.getElementById('spends').innerHTML=((s.spends||[]).map(x=>x[0]+': $'+Number(x[1]).toFixed(2)).join('<br>')||'none');
+document.getElementById('refresh').onclick=refresh;
+document.getElementById('lockBtn').onclick=async()=>{let a=document.getElementById('lockActor').value.trim();if(a){await api('/api/lock',{actor:a});refresh()}};
+refresh();
 let streamTimer=null;
 async function streamListen(){try{const r=await fetch('/stream',{headers:{'X-DotDNA-Token':TK()}});if(!r.ok)return;const reader=r.body.getReader();const dec=new TextDecoder();let buf='';for(;;){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;while((i=buf.indexOf('\n\n'))>=0){buf=buf.slice(i+2);if(!streamTimer)streamTimer=setTimeout(()=>{streamTimer=null;refresh()},300);}}}catch(e){}}
 streamListen();
@@ -348,6 +353,7 @@ fn handle(mut stream: TcpStream, fence: Arc<Fence>, cfg: Arc<ServerConfig>) {
                     "taps": fence.tap_len(),
                     "agg": agg,
                     "policy": policy_state,
+                    "spends": fence.spend_snapshot(),
                     "chain_ok": fence.verify().is_ok(),
                     "recent": recent,
                 }),

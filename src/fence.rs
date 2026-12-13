@@ -325,6 +325,14 @@ impl Fence {
                         policy.inhibits.remove(c);
                     }
                 }
+                "policy.rule" => {
+                    if let Some(rule_val) = d.fields.get("rule")
+                        && let Ok(rule) = serde_json::from_value::<Rule>(rule_val.clone())
+                    {
+                        // set_rule mirrors runtime apply (enables control)
+                        policy.set_rule(rule);
+                    }
+                }
                 "policy.control" => {
                     let c = d
                         .fields
@@ -596,6 +604,29 @@ mod tests {
         let d2 = f2.dot("agent.read", "a", None, None);
         assert!(d2.allowed && d2.action == Action::Tapped);
         assert_eq!(f2.verify().unwrap(), 2); // rule dot + tap dot in main chain
+    }
+
+    #[test]
+    fn replay_restores_rules_from_chain() {
+        let dir = std::env::temp_dir().join(format!("dotdna-replay-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("dots.jsonl");
+        {
+            let f1 = Fence::new(Box::new(crate::store::JsonlStore::open(&path).unwrap()));
+            let mut r = Rule::new(Control::Skip);
+            r.name = "persisted".into();
+            r.event = Some("agent.persisttest".into());
+            f1.set_rule(r);
+        }
+        let f2 = Fence::seeded(Box::new(crate::store::JsonlStore::open(&path).unwrap()));
+        f2.replay();
+        let d = f2.dot("agent.persisttest", "anyone", Some("model"), None);
+        assert!(
+            !d.allowed,
+            "rule restored from chain must block after restart"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

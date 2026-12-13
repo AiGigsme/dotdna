@@ -81,6 +81,28 @@ Every rule scopes by actor / event / cap / cpu / fields. Rules can be
 reserve-then-settle per actor; the loop guard counts *attempts*, including
 failures, so retry storms can't hide.
 
+## Operate it
+
+**Install (no Rust needed):** download the tarball for your platform from
+[Releases](https://github.com/AiGigsme/dotdna/releases/latest), extract,
+run `./dotdna demo` to verify, then `./dotdna serve`.
+
+**Configure without code:** copy [`dotdna.example.json`](dotdna.example.json)
+to `dotdna.json` next to where you run `serve` (or point
+`DOTDNA_CONFIG` at a file). Set per-actor budgets, a default budget, the
+loop guard, global control gates, and extra rules. Applied at startup;
+ledger-recorded operator actions (dashboard toggles/locks) win on replay.
+
+**Day-to-day commands:**
+
+```sh
+dotdna status                                   # server health + store + heartbeat age
+dotdna emit agent.net --actor zeus --cap network --field dest=1.1.1.1
+dotdna report                                   # ledger: verify, counts, replayed state
+dotdna watch runs.jsonl --budget 5 --stop-cmd 'kill <pid>'
+dotdna alert-test                               # prove alert wiring end-to-end
+```
+
 ## Configuration (env)
 
 | Var | Purpose |
@@ -91,6 +113,8 @@ failures, so retry storms can't hide.
 | `DOTDNA_REQUIRE_ACTOR_TOKENS=1` | reject dots from unconfigured actors |
 | `DOTDNA_REQUIRE_SIGNED=1` | require HMAC-SHA256 signature per dot |
 | `DOTDNA_STORE` | ledger path (default `dots.jsonl`, hash-chained, `0600`) |
+| `DOTDNA_CONFIG` | config file path (default `./dotdna.json` if present; see `dotdna.example.json`) |
+| `DOTDNA_URL` | server URL for `status`/`emit` client commands (default `http://127.0.0.1:8787`) |
 | `DOTDNA_ALERT_FILE` / `DOTDNA_ALERT_WEBHOOK` / `DOTDNA_ALERT_LOG=0` | out-of-band alerts on blocked dots |
 | `DOTDNA_HEARTBEAT_SECS` | dead-man heartbeat file (default 30) |
 

@@ -445,3 +445,34 @@ executes stop cmd once, later lines locked-blocked, ledger replays spend
 Still roadmap: egress-proxy/eBPF sensor (M4), ClickHouse tail-sampling
 store (M5), Supabase alert sink, SSE streaming parity (dashboard polls).
 None claimed.
+
+---
+
+## Operability sprint 2026-12-12 (post-v0.1.0, unreleased)
+
+Step-back review: the strongest missing piece was not another control
+but *operability* — a stranger could run `serve` yet could not configure
+budgets/rules without code, API-set rules evaporated on restart, and
+shell-level operation (status/emit) did not exist.
+
+- **`dotdna.json` config** (`src/config.rs`, shipped as
+  `dotdna.example.json`): per-actor + default budgets, loop guard, global
+  gates, extra rules. Loaded by `serve`/`watch` from `$DOTDNA_CONFIG` or
+  `./dotdna.json`; applied seeded -> config -> chain replay, so recorded
+  operator actions win on restart.
+- **Rule persistence fix**: `policy.rule` ledger dots now replay
+  (`Fence::replay` restores rules via the same `set_rule` semantics as
+  runtime). Previously only locks/spend/globals/params survived restart.
+- **`dotdna status`**: health + store verify head + heartbeat age in one
+  command (exit 2 when the server is down — that is the point).
+- **`dotdna emit <event> --actor/--cap/--cpu/--field k=v`**: shell client
+  with env token/actor-token/signing support; no curl required.
+- **Dashboard**: spend-by-actor panel and a lock-actor control
+  (previously release-only); `/api/state` gains `spends`.
+- README gains an **Operate it** section (release-tarball install,
+  config, day-to-day commands).
+
+Still next flagship after this: the M4 egress chokepoint (program-
+agnostic HTTP proxy that dots/blocks by host) — deliberately not bundled
+into this sprint. Version bump/release for this sprint is intentionally
+held pending the naming decision (DotDNA vs SecureStack).
