@@ -12,12 +12,12 @@ the audit.
   models, controls, env table, honest limits.
 - [x] **LICENSE** — was missing (Cargo claimed MIT with no file; the same
   trap that failed a sibling project's first release). Added MIT.
-- [ ] **Create the public GitHub repo** (`AiGigsme/dotdna`) and push this
-  standalone history. Until then there is nowhere public to land.
-- [ ] **`Cargo.toml` release metadata** — add `repository` (and
-  `homepage`/`documentation` if wanted) once the repo exists; verify
-  with `cargo publish --dry-run` *if* publishing to crates.io is elected
-  (decide: crates.io vs GitHub-release-only first).
+- [x] **Create the public GitHub repo** — DONE 2026-12-12:
+  https://github.com/AiGigsme/dotdna (public, main pushed, CI green).
+- [x] **`Cargo.toml` release metadata** — `repository` +
+  `documentation` set; `cargo publish --dry-run` passes clean (35 files,
+  builds). Decision: **GitHub-first for v0.1.0**; name `dotdna` is
+  unregistered on crates.io, so publishing later is one command + token.
 - [x] **Pin down MSRV honestly** — `rust-version = "1.95"` is currently
   asserted, not measured. Code uses edition 2024 + let-chains; build on
   the oldest plausible toolchain, then set `rust-version` to what
@@ -26,7 +26,7 @@ the audit.
   `cargo test`, `cargo clippy --all-targets -- -D warnings`,
   `cargo fmt --check` on Linux + macOS. (Sibling projects all have this;
   its absence is visible on day one.)
-- [ ] **Tag + release notes** — version tag matching `Cargo.toml`,
+- [x] **Tag + release notes** — `v0.1.0` tag matching `Cargo.toml`,
   `CHANGELOG.md` entry, release asset (binary tarball) + `SHA256SUMS`
   following the sibling-project release recipe; smoke the *downloaded*
   binary, not just `cargo run`.
