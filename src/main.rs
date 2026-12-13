@@ -108,10 +108,10 @@ fn summarize_store(path: &str) -> Result<String, String> {
     }
     let mut locks: Vec<_> = policy.locks.iter().cloned().collect();
     locks.sort();
-    out.push_str(&format!("replayed locks: {:?}\n", locks));
+    out.push_str(&format!("replayed locks: {locks:?}\n"));
     let mut inhibits: Vec<_> = policy.inhibits.iter().cloned().collect();
     inhibits.sort();
-    out.push_str(&format!("replayed inhibits: {:?}\n", inhibits));
+    out.push_str(&format!("replayed inhibits: {inhibits:?}\n"));
     out.push_str(&format!("globals: {}\n", policy.python_state()["enabled"]));
     out.push_str(&format!("spend (replayed): {:?}\n", fence.spend_snapshot()));
     Ok(out)
