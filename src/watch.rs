@@ -149,11 +149,22 @@ impl Watcher {
     }
 }
 
-/// Execute the operator-supplied stop command via `/bin/sh -c`.
+/// Execute the operator-supplied stop command via the platform shell:
+/// `/bin/sh -c` on Unix, `cmd /C` on Windows.
 pub fn run_stop_cmd(cmd: &str) -> Result<(), String> {
-    let status = Command::new("/bin/sh")
-        .arg("-c")
-        .arg(cmd)
+    #[cfg(windows)]
+    let mut command = {
+        let mut c = Command::new("cmd");
+        c.arg("/C").arg(cmd);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut c = Command::new("/bin/sh");
+        c.arg("-c").arg(cmd);
+        c
+    };
+    let status = command
         .status()
         .map_err(|e| format!("stop cmd spawn failed: {e}"))?;
     if status.success() {

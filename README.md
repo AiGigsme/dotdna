@@ -87,6 +87,12 @@ failures, so retry storms can't hide.
 [Releases](https://github.com/AiGigsme/dotdna/releases/latest), extract,
 run `./dotdna demo` to verify, then `./dotdna serve`.
 
+**Windows:** download the `x86_64-pc-windows-msvc` tarball from
+Releases, extract (`tar -xzf dotdna-*.tar.gz` in PowerShell/cmd), then
+`.\dotdna.exe demo` and `.\dotdna.exe serve`. Set env in PowerShell:
+`$env:DOTDNA_TOKEN = "<long-secret>"`. Stop commands under `watch` run
+via `cmd /C` (e.g. `--stop-cmd "taskkill /IM yourapp.exe"`).
+
 **Configure without code:** copy [`dotdna.example.json`](dotdna.example.json)
 to `dotdna.json` next to where you run `serve` (or point
 `DOTDNA_CONFIG` at a file). Set per-actor budgets, a default budget, the

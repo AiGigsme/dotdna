@@ -4,6 +4,12 @@ All notable changes to DotDNA are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Windows support: CI and release builds on windows-latest, `cmd /C`
+  stop-command execution in `watch`, Windows install notes in README.
+
 ## [0.1.0] - 2026-12-12
 
 First public release: a standalone Rust fence (tracking, reviewable policy,
