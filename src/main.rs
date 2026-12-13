@@ -11,7 +11,7 @@
 //!   `/containment`, collector at `/api/dot`. Prints a deploy checklist.
 
 use std::{
-    io::{Read as _, Write as _},
+    io::{Read as _, Seek as _, SeekFrom, Write as _},
     net::TcpStream,
     process::ExitCode,
     sync::Arc,
@@ -24,6 +24,7 @@ use dotdna::{
     policy::Rule,
     server::{ServerConfig, config_from_env, serve, spawn_server},
     store::{JsonlStore, MemStore, Store as _},
+    watch::{WatchOutcome, Watcher, run_stop_cmd},
 };
 use serde_json::json;
 
@@ -309,6 +310,7 @@ fn demo() -> ExitCode {
             .into_iter()
             .collect(),
         require_actor_tokens: false,
+        require_signed: false,
     };
     match spawn_server(fence.clone(), http_cfg) {
         Ok((port, _join)) => {
@@ -491,6 +493,141 @@ fn verify_cmd(path: &str) -> ExitCode {
     }
 }
 
+fn watch_cmd(args: &[String]) -> ExitCode {
+    let mut file: Option<String> = None;
+    let mut from_start = false;
+    let mut budget: Option<f64> = None;
+    let mut stop_cmd: Option<String> = None;
+    let mut default_actor = "external".to_owned();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--from-start" => from_start = true,
+            "--budget" => budget = it.next().and_then(|v| v.parse().ok()),
+            "--actor" => {
+                if let Some(v) = it.next() {
+                    default_actor = v.clone();
+                }
+            }
+            "--stop-cmd" => stop_cmd = it.next().cloned(),
+            other if file.is_none() && !other.starts_with("--") => file = Some(other.to_owned()),
+            other => {
+                println!("watch: unknown arg {other}");
+                println!(
+                    "usage: dotdna watch <log.jsonl> [--from-start] [--budget USD] [--actor NAME] [--stop-cmd CMD]"
+                );
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let Some(file) = file else {
+        println!(
+            "usage: dotdna watch <log.jsonl> [--from-start] [--budget USD] [--actor NAME] [--stop-cmd CMD]"
+        );
+        return ExitCode::from(2);
+    };
+    let path = std::env::var("DOTDNA_STORE").unwrap_or_else(|_| "dots.jsonl".into());
+    let store = match JsonlStore::open(&path) {
+        Ok(s) => Box::new(s) as Box<dyn dotdna::Store>,
+        Err(e) => {
+            println!("dot store error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let fence = Fence::seeded(store).with_alerts(alerts_from_env());
+    fence.replay();
+    if let Some(b) = budget {
+        fence.meters().lock().unwrap().set_default_budget(b);
+        println!("watch: default budget ${b:.2} per actor");
+    }
+    let watcher = Watcher {
+        default_actor,
+        stop_cmd,
+    };
+    let mut offset = if from_start {
+        0
+    } else {
+        std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0)
+    };
+    println!("watch: tailing {file} from offset {offset} (store {path}); Ctrl-C to stop");
+    let mut stopped = false;
+    let mut on_trip = |cmd: &str| {
+        if stopped {
+            return;
+        }
+        stopped = true;
+        eprintln!("[dotdna-watch] executing stop cmd: {cmd}");
+        match run_stop_cmd(cmd) {
+            Ok(()) => eprintln!("[dotdna-watch] stop cmd ok"),
+            Err(e) => eprintln!("[dotdna-watch] stop cmd failed: {e}"),
+        }
+    };
+    loop {
+        let chunk = {
+            let mut f = match std::fs::File::open(&file) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("[dotdna-watch] cannot open {file}: {e}");
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    continue;
+                }
+            };
+            if f.seek(SeekFrom::Start(offset)).is_err() {
+                offset = 0;
+                continue;
+            }
+            let mut buf = Vec::new();
+            match f.read_to_end(&mut buf) {
+                Ok(_) => buf,
+                Err(_) => {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    continue;
+                }
+            }
+        };
+        if chunk.is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            continue;
+        }
+        let text = String::from_utf8_lossy(&chunk).into_owned();
+        let Some(last_nl) = text.rfind('\n') else {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            continue;
+        };
+        let complete = &text[..=last_nl];
+        offset += complete.len() as u64;
+        for line in complete.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            match watcher.process_line(&fence, line, &mut on_trip) {
+                WatchOutcome::Dotted { actor, event } => {
+                    eprintln!("[dotdna-watch] dot {actor} {event}");
+                }
+                WatchOutcome::Tripped { actor, detail } => {
+                    eprintln!("[dotdna-watch] TRIPPED actor={actor} {detail}");
+                }
+                WatchOutcome::Skipped => {}
+            }
+        }
+    }
+}
+
+fn alert_test_cmd() -> ExitCode {
+    let fence = Fence::seeded(Box::new(MemStore::new())).with_alerts(alerts_from_env());
+    fence.set_global(Control::Skip, true);
+    let d = fence.dot("agent.net", "alert-test", Some("network"), None);
+    if d.blocked() {
+        println!(
+            "alert-test: blocked dot fired through configured sinks (log/file/webhook per DOTDNA_ALERT_* env)"
+        );
+        ExitCode::SUCCESS
+    } else {
+        println!("alert-test FAILED: seeded skip dot was not blocked");
+        ExitCode::from(2)
+    }
+}
+
 fn serve_cmd() -> ExitCode {
     let path = std::env::var("DOTDNA_STORE").unwrap_or_else(|_| "dots.jsonl".into());
     let store = match JsonlStore::open(&path) {
@@ -531,7 +668,7 @@ fn serve_cmd() -> ExitCode {
     let cfg = config_from_env();
     println!("deploy checklist:");
     println!(
-        "  bind {}:{} token={} actor_tokens={} require_actor={}",
+        "  bind {}:{} token={} actor_tokens={} require_actor={} require_signed={}",
         cfg.host,
         cfg.port,
         if cfg.token.is_empty() {
@@ -540,7 +677,8 @@ fn serve_cmd() -> ExitCode {
             "set"
         },
         cfg.actor_tokens.len(),
-        cfg.require_actor_tokens
+        cfg.require_actor_tokens,
+        cfg.require_signed
     );
     println!(
         "  alerts: file={} webhook={} log={}",
@@ -570,14 +708,17 @@ fn serve_cmd() -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    match std::env::args().nth(1).as_deref() {
+    let argv: Vec<String> = std::env::args().collect();
+    match argv.get(1).map(String::as_str) {
         None | Some("demo") => demo(),
-        Some("report") => report_cmd(std::env::args().nth(2).as_deref().unwrap_or("dots.jsonl")),
-        Some("verify") => verify_cmd(std::env::args().nth(2).as_deref().unwrap_or("dots.jsonl")),
+        Some("report") => report_cmd(argv.get(2).map(String::as_str).unwrap_or("dots.jsonl")),
+        Some("verify") => verify_cmd(argv.get(2).map(String::as_str).unwrap_or("dots.jsonl")),
         Some("serve") | Some("manager") => serve_cmd(),
+        Some("watch") => watch_cmd(&argv[2..]),
+        Some("alert-test") => alert_test_cmd(),
         Some(other) => {
             println!(
-                "usage: dotdna [demo|report [store.jsonl]|verify [store.jsonl]|serve|manager]"
+                "usage: dotdna [demo|report [store]|verify [store]|serve|manager|watch <log> [--budget USD] [--stop-cmd CMD]|alert-test]"
             );
             println!("unknown command: {other}");
             ExitCode::from(2)

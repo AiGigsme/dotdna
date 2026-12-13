@@ -15,6 +15,7 @@ pub mod meters;
 pub mod policy;
 pub mod server;
 pub mod store;
+pub mod watch;
 
 pub use alerts::{Alert, AlertSink};
 pub use dot::{Action, Control, Decision, Dot, TraceContext};
@@ -22,3 +23,4 @@ pub use fence::{DotBlocked, Fence, GuardError, GuardOutcome};
 pub use meters::{Meters, Trip};
 pub use policy::{Policy, Rule};
 pub use store::{JsonlStore, MemStore, Store};
+pub use watch::{ParsedLine, WatchOutcome, Watcher, parse_line, run_stop_cmd};

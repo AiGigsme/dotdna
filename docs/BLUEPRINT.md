@@ -406,3 +406,42 @@ two-line POST of the S8/S9 payload shape. Enforcement (`guard()`) likewise
 only exists where a program's own code chooses to wrap a call. DotDNA
 itself (collector, manager dashboard, ledger, alerts) runs standalone and
 depends on nothing outside this repo.
+
+---
+
+## Next-steps sprint 2026-12-12 (standalone, external-only)
+
+Executed entirely inside this repo; no other program modified (user
+direction: programs stand alone outside DotDNA).
+
+- **Tap redaction**: forensic tap copies deep-redact secret-looking keys
+  (token/password/secret/authorization/api_key/cookie/credential/…) to
+  `***redacted***`; the main chain dot keeps operator fields intact.
+- **Signed dots (M3)**: HMAC-SHA256 (`X-DotDNA-Signature` over the raw
+  body, keyed by the actor token; RFC 2104 built on the existing sha2
+  dep, RFC 4231 test-vector verified). `DOTDNA_REQUIRE_SIGNED=1` makes it
+  mandatory; when presented it is always verified. Signing narrows access,
+  never widens it (actor bearer still required for configured actors).
+- **`dotdna watch <log.jsonl>`**: external supervision. Tails any
+  program's JSONL action log (event/actor/cap/cost key spellings mapped in
+  `watch::parse_line`), dots each line through the same fence/meters, and
+  on budget/loop trip locks the actor, fires alerts, and executes an
+  operator-supplied `--stop-cmd` exactly once. This is the M2 integration
+  shape under the standalone rule: the watched program is untouched, the
+  fence sits outside it via its log + a stop lever.
+- **`dotdna alert-test`**: fires a real blocked dot through the configured
+  sinks so alert wiring is drillable in one command.
+- **`clients/report_dot.py` v2**: actor-token + optional HMAC signing,
+  sync-compatible with v1 (`report()` returns decision or None).
+- Serve checklist now reports `require_signed`.
+
+Verified: 35 unit tests pass (incl. RFC 4231 HMAC, redaction, watch
+parse/budget/loop trips, signed HTTP flow), clippy `-D warnings` clean,
+fmt clean, `demo` all scenarios OK; live smokes — Python signed client
+200/wrong-key 403, watch on a synthetic runs.jsonl trips at $6>$5,
+executes stop cmd once, later lines locked-blocked, ledger replays spend
+`music $6.00` with lock intact.
+
+Still roadmap: egress-proxy/eBPF sensor (M4), ClickHouse tail-sampling
+store (M5), Supabase alert sink, SSE streaming parity (dashboard polls).
+None claimed.

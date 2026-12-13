@@ -9,7 +9,9 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     alerts::{Alert, AlertSink, NoopSink},
-    dot::{Action, Control, Decision, Dot, TraceContext, hash_dot, now_ms, toss_roll},
+    dot::{
+        Action, Control, Decision, Dot, TraceContext, hash_dot, now_ms, redact_fields, toss_roll,
+    },
     meters::Meters,
     policy::{Policy, Rule},
     store::Store,
@@ -180,7 +182,11 @@ impl Fence {
             // and the demo/server logs. (Blueprint §5.5: never block on disk.)
             let _ = store.append(&dot);
             if decision.action == Action::Tapped {
-                let _ = store.append_tap(&dot);
+                // Forensic tap copies are redacted (secrets must not be
+                // mirrored into a second store); main chain dot is intact.
+                let mut tap_dot = dot.clone();
+                tap_dot.fields = redact_fields(&dot.fields);
+                let _ = store.append_tap(&tap_dot);
             }
         }
         // Python `_apply(lock)` side-effect, done outside evaluate (&self):

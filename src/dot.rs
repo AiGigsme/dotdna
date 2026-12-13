@@ -235,6 +235,42 @@ pub fn hash_dot(dot: &Dot) -> String {
         .collect()
 }
 
+/// Key names (lowercased substring) whose values are redacted in tap copies.
+pub const REDACT_KEYS: &[&str] = &[
+    "token",
+    "password",
+    "passwd",
+    "secret",
+    "authorization",
+    "api_key",
+    "apikey",
+    "cookie",
+    "credential",
+    "private_key",
+];
+
+fn redact_value(key: &str, v: &Value) -> Value {
+    let lk = key.to_ascii_lowercase();
+    if REDACT_KEYS.iter().any(|k| lk.contains(k)) {
+        return Value::String("***redacted***".into());
+    }
+    match v {
+        Value::Object(m) => Value::Object(redact_fields(m)),
+        Value::Array(a) => Value::Array(a.iter().map(|x| redact_value("", x)).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Deep-copy a fields map with secret-looking values redacted. Applied to
+/// tap/forensic copies only; the main chain keeps operator-supplied fields
+/// (redacting those silently would corrupt the evidence trail's meaning).
+pub fn redact_fields(fields: &Map<String, Value>) -> Map<String, Value> {
+    fields
+        .iter()
+        .map(|(k, v)| (k.clone(), redact_value(k, v)))
+        .collect()
+}
+
 /// Deterministic bit-toss roll in [0,1) from (seed, seq, prev_hash): the
 /// decision is replayable from the chain, so it cannot be chosen after the fact.
 pub fn toss_roll(seed: u64, seq: u64, prev_hash: &str) -> f64 {
@@ -266,6 +302,27 @@ mod tests {
             assert_eq!(r, toss_roll(7, seq, "abc"));
             assert_ne!(r, toss_roll(8, seq, "abc"));
         }
+    }
+
+    #[test]
+    fn redaction_masks_secrets_recursively() {
+        let mut m = Map::new();
+        m.insert("api_token".into(), Value::String("abc123".into()));
+        m.insert(
+            "nested".into(),
+            serde_json::json!({"Password": "hunter2", "ok": 1}),
+        );
+        m.insert(
+            "list".into(),
+            serde_json::json!([{"secret": "s"}, {"keep": "v"}]),
+        );
+        let r = redact_fields(&m);
+        assert_eq!(r["api_token"], "***redacted***");
+        assert_eq!(r["nested"]["Password"], "***redacted***");
+        assert_eq!(r["nested"]["ok"], 1);
+        assert_eq!(r["list"][0]["secret"], "***redacted***");
+        assert_eq!(r["list"][1]["keep"], "v");
+        assert_eq!(m["api_token"], "abc123", "original untouched");
     }
 
     #[test]

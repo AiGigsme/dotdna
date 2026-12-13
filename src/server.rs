@@ -27,6 +27,10 @@ pub struct ServerConfig {
     /// unless `require_actor_tokens` is set.
     pub actor_tokens: std::collections::HashMap<String, String>,
     pub require_actor_tokens: bool,
+    /// Require a valid HMAC-SHA256 signature (X-DotDNA-Signature over the
+    /// raw body, keyed by the actor's token) on /api/dot when set. When
+    /// unset, signatures are still verified if presented.
+    pub require_signed: bool,
 }
 
 const MAX_BODY: usize = 64 * 1024;
@@ -49,6 +53,33 @@ fn token_eq(expected: &str, provided: Option<&str>) -> bool {
         }
         None => false,
     }
+}
+
+/// HMAC-SHA256 (RFC 2104) built on the sha2 crate already in the tree —
+/// no new dependency for signed dots (blueprint M3).
+pub fn hmac_sha256_hex(key: &[u8], msg: &[u8]) -> String {
+    use sha2::{Digest as _, Sha256};
+    const BLOCK: usize = 64;
+    let mut k = if key.len() > BLOCK {
+        Sha256::digest(key).to_vec()
+    } else {
+        key.to_vec()
+    };
+    k.resize(BLOCK, 0);
+    let ipad: Vec<u8> = k.iter().map(|b| b ^ 0x36).collect();
+    let opad: Vec<u8> = k.iter().map(|b| b ^ 0x5c).collect();
+    let mut inner = Sha256::new();
+    inner.update(&ipad);
+    inner.update(msg);
+    let inner_hash = inner.finalize();
+    let mut outer = Sha256::new();
+    outer.update(&opad);
+    outer.update(inner_hash);
+    outer
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn token_ok(cfg: &ServerConfig, provided: Option<&str>) -> bool {
@@ -156,6 +187,7 @@ fn handle(mut stream: TcpStream, fence: Arc<Fence>, cfg: Arc<ServerConfig>) {
     let mut content_length: usize = 0;
     let mut token_hdr: Option<String> = None;
     let mut actor_token_hdr: Option<String> = None;
+    let mut sig_hdr: Option<String> = None;
     loop {
         let mut line = String::new();
         match reader.read_line(&mut line) {
@@ -171,6 +203,7 @@ fn handle(mut stream: TcpStream, fence: Arc<Fence>, cfg: Arc<ServerConfig>) {
                 "content-length" => content_length = v.trim().parse().unwrap_or(0),
                 "x-dotdna-token" => token_hdr = Some(v.trim().to_owned()),
                 "x-dotdna-actor-token" => actor_token_hdr = Some(v.trim().to_owned()),
+                "x-dotdna-signature" => sig_hdr = Some(v.trim().to_owned()),
                 "authorization" => {
                     if let Some(t) = v.trim().strip_prefix("Bearer ") {
                         token_hdr = Some(t.to_owned());
@@ -313,6 +346,30 @@ fn handle(mut stream: TcpStream, fence: Arc<Fence>, cfg: Arc<ServerConfig>) {
                     &json!({"error": "unknown actor (actor tokens required)"}),
                 );
                 return;
+            }
+            // Signed dots (M3): signature over the raw body, keyed by the
+            // actor's token. Required when require_signed; verified
+            // whenever presented. A valid signature also satisfies the
+            // per-actor bearer requirement above only if that already
+            // passed — signing narrows, never widens, access.
+            let signature = sig_hdr.as_deref();
+            if cfg.require_signed || signature.is_some() {
+                let key = cfg.actor_tokens.get(actor_name);
+                match (key, signature) {
+                    (Some(k), Some(s))
+                        if token_eq(
+                            &hmac_sha256_hex(k.as_bytes(), body_text.as_bytes()),
+                            Some(s),
+                        ) => {}
+                    _ => {
+                        json_response(
+                            &mut stream,
+                            403,
+                            &json!({"error": "valid X-DotDNA-Signature required"}),
+                        );
+                        return;
+                    }
+                }
             }
             let ctx = match req.get("trace_id").and_then(Value::as_str) {
                 Some(t) if !t.is_empty() => TraceContext::continuing(t),
@@ -470,6 +527,7 @@ impl ServerConfig {
             token: self.token.clone(),
             actor_tokens: self.actor_tokens.clone(),
             require_actor_tokens: self.require_actor_tokens,
+            require_signed: self.require_signed,
         })
     }
 }
@@ -514,6 +572,7 @@ pub fn config_from_env() -> ServerConfig {
         token: std::env::var("DOTDNA_TOKEN").unwrap_or_default(),
         actor_tokens: parse_actor_tokens(&std::env::var("DOTDNA_ACTOR_TOKENS").unwrap_or_default()),
         require_actor_tokens: std::env::var("DOTDNA_REQUIRE_ACTOR_TOKENS").as_deref() == Ok("1"),
+        require_signed: std::env::var("DOTDNA_REQUIRE_SIGNED").as_deref() == Ok("1"),
     }
 }
 
@@ -539,6 +598,7 @@ mod tests {
             token: "sekrit".into(),
             actor_tokens: Default::default(),
             require_actor_tokens: false,
+            require_signed: false,
         };
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -605,6 +665,7 @@ mod tests {
             token: "sekrit".into(),
             actor_tokens: Default::default(),
             require_actor_tokens: false,
+            require_signed: false,
         };
         let port = spawn_test_server(fence, cfg);
         // Seeded skip rule, global off -> pass(armed), Python action dialect.
@@ -662,6 +723,7 @@ mod tests {
             token: "sekrit".into(),
             actor_tokens: tokens,
             require_actor_tokens: false,
+            require_signed: false,
         };
         let port = spawn_test_server(fence, cfg);
         let body = "{\"event\":\"user.signup\",\"actor\":\"humormeai\"}";
@@ -690,6 +752,60 @@ mod tests {
     }
 
     #[test]
+    fn hmac_matches_rfc4231_case1() {
+        let key = [0x0bu8; 20];
+        assert_eq!(
+            hmac_sha256_hex(&key, b"Hi There"),
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+    }
+
+    #[test]
+    fn signed_dot_required_and_verified() {
+        let fence = Arc::new(Fence::new(Box::new(MemStore::new())));
+        let mut tokens = std::collections::HashMap::new();
+        tokens.insert("sports".to_owned(), "sign-key".to_owned());
+        let cfg = ServerConfig {
+            host: "127.0.0.1".into(),
+            port: 0,
+            token: "sekrit".into(),
+            actor_tokens: tokens,
+            require_actor_tokens: false,
+            require_signed: true,
+        };
+        let port = spawn_test_server(fence, cfg);
+        let body = "{\"event\":\"user.signup\",\"actor\":\"sports\"}";
+        // bearer correct, signature missing -> 403
+        let r = post(
+            port,
+            "/api/dot",
+            "sekrit",
+            "X-DotDNA-Actor-Token: sign-key\r\n",
+            body,
+        );
+        assert!(r.contains("403"), "{r}");
+        // wrong signature -> 403
+        let r = post(
+            port,
+            "/api/dot",
+            "sekrit",
+            "X-DotDNA-Actor-Token: sign-key\r\nX-DotDNA-Signature: deadbeef\r\n",
+            body,
+        );
+        assert!(r.contains("403"), "{r}");
+        // valid signature over raw body -> 200
+        let sig = hmac_sha256_hex(b"sign-key", body.as_bytes());
+        let r = post(
+            port,
+            "/api/dot",
+            "sekrit",
+            &format!("X-DotDNA-Actor-Token: sign-key\r\nX-DotDNA-Signature: {sig}\r\n"),
+            body,
+        );
+        assert!(r.contains("200"), "{r}");
+    }
+
+    #[test]
     fn parse_actor_tokens_spec() {
         let m = parse_actor_tokens("a:tok1, b:tok2 ,,:x,c:");
         assert_eq!(m.len(), 2);
@@ -705,6 +821,7 @@ mod tests {
             token: String::new(),
             actor_tokens: Default::default(),
             require_actor_tokens: false,
+            require_signed: false,
         };
         assert!(serve(fence, cfg).is_err());
     }
