@@ -1,6 +1,6 @@
 # DotDNA / Dot Auto — Review & Rust Blueprint
 
-Status: **standalone project at `~/dotdna`** (moved out of the Forge workspace 2026-12-12 at user direction — see Correction below). Companion code: this crate (`src/`).
+Status: **standalone project at `~/dotdna`** (moved out of the Forge workspace 2026-12-12 at user direction — see Correction below). Companion code: this crate (`src/`). Public-release gate: [`docs/RELEASE_TODO.md`](RELEASE_TODO.md).
 Inputs reviewed in full: `DoTDNA.docx` (136 paragraphs), `dot_auto.py`,
 `report_dot.py`, the Replit config (`replit`), and `containment_map(1).html`.
 Note: **`dotdna.py` — the Python core the other files import/run — was not

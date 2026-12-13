@@ -71,6 +71,11 @@ fn http_post(port: u16, path: &str, headers: &[(&str, &str)], body: &str) -> (u1
 
 /// Ledger report shared by `demo` (temp ledger) and `report` (real store).
 fn summarize_store(path: &str) -> Result<String, String> {
+    if !std::path::Path::new(path).exists() {
+        return Err(format!(
+            "no ledger at {path} (run `dotdna serve` first to create it, or pass a store: `dotdna report <path>`)"
+        ));
+    }
     let store = JsonlStore::open(path)?;
     let dots = store.all();
     let verified = store.verify()?;

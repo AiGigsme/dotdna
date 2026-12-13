@@ -233,6 +233,12 @@ fn handle(mut stream: TcpStream, fence: Arc<Fence>, cfg: Arc<ServerConfig>) {
             "text/html; charset=utf-8",
             CONTAINMENT_HTML,
         ),
+        ("GET", "/favicon.ico") => respond(
+            &mut stream,
+            200,
+            "image/svg+xml",
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='38' fill='#4fd1a1'/></svg>",
+        ),
         ("GET", "/api/health") => json_response(
             &mut stream,
             200,
@@ -803,6 +809,22 @@ mod tests {
             body,
         );
         assert!(r.contains("200"), "{r}");
+    }
+
+    #[test]
+    fn favicon_served_not_404() {
+        let fence = Arc::new(Fence::new(Box::new(MemStore::new())));
+        let cfg = ServerConfig {
+            host: "127.0.0.1".into(),
+            port: 0,
+            token: String::new(),
+            actor_tokens: Default::default(),
+            require_actor_tokens: false,
+            require_signed: false,
+        };
+        let port = spawn_test_server(fence, cfg);
+        let r = roundtrip(port, "GET /favicon.ico HTTP/1.1\r\nHost: x\r\n\r\n");
+        assert!(r.contains("200") && r.contains("image/svg+xml"), "{r}");
     }
 
     #[test]
