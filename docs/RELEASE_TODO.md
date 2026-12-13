@@ -44,7 +44,8 @@ the audit.
 - [x] **Scrub local paths from served HTML** — `containment_map.html`'s
   changelog comment names a `Downloads/…(1).html` original. Harmless but
   looks unfinished in view-source on a public page.
-- [ ] **`reference/` warning** — the vendored Python dashboard uses the
+- [x] **`reference/` warning** — the vendored Python dashboard uses the
+  DONE in sprint: legacy banner added at top of `reference/README.md`.
   token-in-URL pattern this project deliberately diverged from. Add a
   one-line "legacy reference — do not deploy" banner at the top of
   `reference/README.md` so skimmers don't copy it.
