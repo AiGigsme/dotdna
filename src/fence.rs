@@ -57,6 +57,7 @@ impl<E: fmt::Debug + fmt::Display> std::error::Error for GuardError<E> {}
 
 pub struct Fence {
     policy: Arc<Mutex<Policy>>,
+    subscribers: Arc<Mutex<Vec<std::sync::mpsc::Sender<String>>>>,
     meters: Arc<Mutex<Meters>>,
     store: Arc<Mutex<Box<dyn Store>>>,
     alerts: Arc<dyn AlertSink>,
@@ -81,6 +82,7 @@ impl Fence {
             meters: Arc::new(Mutex::new(Meters::new())),
             store: Arc::new(Mutex::new(store)),
             alerts: Arc::new(NoopSink),
+            subscribers: Arc::new(Mutex::new(Vec::new())),
             seed: 0xD07D_A11CE,
             next_seq: Arc::new(Mutex::new(len + 1)),
         }
@@ -94,6 +96,21 @@ impl Fence {
     pub fn spend_snapshot(&self) -> Vec<(String, f64)> {
         self.meters.lock().unwrap().spend_snapshot()
     }
+    /// Subscribe to live dot notifications (JSON strings) for /stream.
+    pub fn subscribe(&self) -> std::sync::mpsc::Receiver<String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.subscribers.lock().unwrap().push(tx);
+        rx
+    }
+
+    fn notify_subscribers(&self, dot: &Dot) {
+        let Ok(msg) = serde_json::to_string(dot) else {
+            return;
+        };
+        let mut subs = self.subscribers.lock().unwrap();
+        subs.retain(|tx| tx.send(msg.clone()).is_ok());
+    }
+
     pub fn tap_len(&self) -> usize {
         self.store.lock().unwrap().tap_len()
     }
@@ -189,6 +206,7 @@ impl Fence {
                 let _ = store.append_tap(&tap_dot);
             }
         }
+        self.notify_subscribers(&dot);
         // Python `_apply(lock)` side-effect, done outside evaluate (&self):
         // a LOCK-rule hit freezes the actor for *later* dots (this dot is
         // already blocked and sealed). No-op if already locked.

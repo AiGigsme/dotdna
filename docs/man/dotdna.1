@@ -1,0 +1,73 @@
+.TH DOTDNA 1 "2026-12-12" "dotdna 0.1.0" "User Commands"
+.SH NAME
+dotdna \- tracking, reviewable, auto-lockdown fence for your own agents
+.SH SYNOPSIS
+.B dotdna
+[\fBdemo\fR]
+.PP
+.B dotdna serve\fR|\fBmanager\fR
+.PP
+.B dotdna watch\fR \fIlog.jsonl\fR [\fB\-\-from-start\fR] [\fB\-\-budget\fR \fIUSD\fR] [\fB\-\-actor\fR \fINAME\fR] [\fB\-\-stop-cmd\fR \fICMD\fR]
+.PP
+.B dotdna report\fR [\fIstore.jsonl\fR]
+.PP
+.B dotdna verify\fR [\fIstore.jsonl\fR]
+.PP
+.B dotdna alert-test
+.SH DESCRIPTION
+Every meaningful action emits a \fIdot\fR: a span carrying one constant
+trace ID. A policy engine decides pass / skip / lock / inhibit /
+bit-toss / shunt / plausibility-fake / tap-dump. Wrapped calls enforce
+the decision physically. Dots are hash-chained into an append-only
+ledger that can be verified and replayed after restart.
+.SH COMMANDS
+.TP
+.B demo
+Run S1-S10 live scenarios against the fence, the HTTP server, and a
+temp ledger. Exits non-zero on any failed check. Default command.
+.TP
+.B serve, manager
+Run the manager server: dashboard at /, containment map at
+/containment, collector at /api/dot, live stream at /stream.
+.TP
+.B report [\fIstore\fR]
+Print a ledger report: chain verification, per-actor and
+event-by-action counts, replayed locks/inhibits/globals/spend.
+.TP
+.B verify [\fIstore\fR]
+Verify the hash chain only. Exit 2 on tamper.
+.TP
+.B watch \fIlog.jsonl\fR
+Tail an external program's JSONL action log, dot each line, enforce
+budgets/loop guards, and run the optional stop command once on trip.
+.TP
+.B alert-test
+Fire a real blocked dot through the configured alert sinks.
+.SH ENVIRONMENT
+.TP
+.B DOTDNA_HOST, DOTDNA_PORT
+Bind address (default 127.0.0.1:8787). Non-loopback requires a token.
+.TP
+.B DOTDNA_TOKEN
+Shared secret, sent as the X-DotDNA-Token header.
+.TP
+.B DOTDNA_ACTOR_TOKENS
+Comma list actor:token for per-actor authentication.
+.TP
+.B DOTDNA_REQUIRE_ACTOR_TOKENS=1
+Reject dots from actors with no configured token.
+.TP
+.B DOTDNA_REQUIRE_SIGNED=1
+Require HMAC-SHA256 X-DotDNA-Signature over the raw request body.
+.TP
+.B DOTDNA_STORE
+Ledger path (default dots.jsonl).
+.TP
+.B DOTDNA_ALERT_FILE, DOTDNA_ALERT_WEBHOOK, DOTDNA_ALERT_LOG=0
+Alert sinks for blocked dots.
+.TP
+.B DOTDNA_HEARTBEAT_SECS
+Dead-man heartbeat interval in seconds (default 30; 0 disables).
+.SH SEE ALSO
+.BR README.md ", " docs/BLUEPRINT.md ", " docs/RELEASE_TODO.md
+in the source repository.

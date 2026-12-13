@@ -147,14 +147,14 @@ a{color:#4fd1a1}.bad{color:#ff5468}.ok{color:#4fd1a1}button{cursor:pointer}
 <h1>DotDNA <span style="color:#4fd1a1">fence</span></h1>
 <p>dots: <b id=n>…</b> · chain: <b id=v>…</b> · <a href="/containment">containment map</a></p>
 <label>token (header-only, page memory only — never in URL): <input id=t type=password></label>
-<button id=refresh>refresh</button>
+<button id=refresh>refresh</button> <span id=err style="color:#f2b64a"></span>
 <h3>controls (off = armed)</h3><div id=controls></div>
 <h3>frozen actors</h3><div id=locks></div>
 <table id=d></table>
 <script>
 const TK=()=>document.getElementById('t').value;
 async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'X-DotDNA-Token':TK(),'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});return r.json()}
-async function refresh(){let s=await api('/api/state');if(s.error){document.getElementById('n').textContent=s.error;return}
+async function refresh(){let s=await api('/api/state');if(s.error){let e=document.getElementById('err');e.textContent='Enter your DotDNA token above, then Refresh.';let t=document.getElementById('t');t.focus();t.select();return}document.getElementById('err').textContent='';
 document.getElementById('n').textContent=s.total;document.getElementById('v').textContent=s.chain_ok?'ok':'BROKEN';
 const pol=s.policy||{enabled:{}};
 document.getElementById('controls').innerHTML=Object.keys(pol.enabled||{}).map(c=>'<button class="sw '+(pol.enabled[c]?'on':'')+'" data-c="'+c+'">'+c+': '+(pol.enabled[c]?'ON':'armed')+'</button> ').join('');
@@ -163,7 +163,10 @@ document.getElementById('locks').innerHTML=(pol.locks||[]).map(a=>a+' <button da
 document.querySelectorAll('#locks button').forEach(b=>b.onclick=async()=>{await api('/api/unlock',{actor:b.dataset.a});refresh()});
 let rows=(s.recent||[]).slice().reverse();
 document.getElementById('d').innerHTML='<tr><th>seq</th><th>event</th><th>actor</th><th>decision</th></tr>'+rows.map(d=>'<tr><td>'+d.seq+'</td><td>'+d.event+'</td><td>'+d.actor+'</td><td class="'+((d.action||'')==='pass'||(d.action||'')==='pass(armed)'?'ok':'bad')+'">'+(d.action||'')+'</td></tr>').join('')}
-document.getElementById('refresh').onclick=refresh;refresh();setInterval(refresh,4000);
+document.getElementById('refresh').onclick=refresh;refresh();
+let streamTimer=null;
+async function streamListen(){try{const r=await fetch('/stream',{headers:{'X-DotDNA-Token':TK()}});if(!r.ok)return;const reader=r.body.getReader();const dec=new TextDecoder();let buf='';for(;;){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;while((i=buf.indexOf('\n\n'))>=0){buf=buf.slice(i+2);if(!streamTimer)streamTimer=setTimeout(()=>{streamTimer=null;refresh()},300);}}}catch(e){}}
+streamListen();
 </script>"#;
 
 fn handle(mut stream: TcpStream, fence: Arc<Fence>, cfg: Arc<ServerConfig>) {
@@ -233,6 +236,38 @@ fn handle(mut stream: TcpStream, fence: Arc<Fence>, cfg: Arc<ServerConfig>) {
             "text/html; charset=utf-8",
             CONTAINMENT_HTML,
         ),
+        ("GET", "/stream") => {
+            if !authed {
+                json_response(&mut stream, 401, &json!({"error": "token required"}));
+                return;
+            }
+            let rx = fence.subscribe();
+            let policy = fence.policy().lock().unwrap().python_state();
+            if write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n").is_err() {
+                return;
+            }
+            let _ = write!(
+                stream,
+                "data: {}\n\n",
+                json!({"type": "policy", "policy": policy})
+            );
+            let _ = stream.flush();
+            loop {
+                match rx.recv_timeout(Duration::from_secs(15)) {
+                    Ok(msg) => {
+                        if write!(stream, "data: {msg}\n\n").is_err() || stream.flush().is_err() {
+                            break;
+                        }
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        if write!(stream, ": ping\n\n").is_err() || stream.flush().is_err() {
+                            break;
+                        }
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        }
         ("GET", "/favicon.ico") => respond(
             &mut stream,
             200,
@@ -825,6 +860,37 @@ mod tests {
         let port = spawn_test_server(fence, cfg);
         let r = roundtrip(port, "GET /favicon.ico HTTP/1.1\r\nHost: x\r\n\r\n");
         assert!(r.contains("200") && r.contains("image/svg+xml"), "{r}");
+    }
+
+    #[test]
+    fn stream_sends_initial_policy_event() {
+        let fence = Arc::new(Fence::new(Box::new(MemStore::new())));
+        let cfg = ServerConfig {
+            host: "127.0.0.1".into(),
+            port: 0,
+            token: "sekrit".into(),
+            actor_tokens: Default::default(),
+            require_actor_tokens: false,
+            require_signed: false,
+        };
+        let port = spawn_test_server(fence, cfg);
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s.write_all(b"GET /stream HTTP/1.1\r\nHost: x\r\nX-DotDNA-Token: sekrit\r\n\r\n")
+            .unwrap();
+        let mut text = String::new();
+        let mut buf = [0u8; 4096];
+        for _ in 0..10 {
+            let n = s
+                .read(&mut buf)
+                .expect("stream must send initial policy event");
+            text.push_str(&String::from_utf8_lossy(&buf[..n]));
+            if text.contains("\"policy\"") {
+                break;
+            }
+        }
+        assert!(text.contains("text/event-stream"), "{text}");
+        assert!(text.contains("\"policy\""), "{text}");
     }
 
     #[test]

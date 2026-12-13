@@ -18,11 +18,11 @@ the audit.
   `homepage`/`documentation` if wanted) once the repo exists; verify
   with `cargo publish --dry-run` *if* publishing to crates.io is elected
   (decide: crates.io vs GitHub-release-only first).
-- [ ] **Pin down MSRV honestly** — `rust-version = "1.95"` is currently
+- [x] **Pin down MSRV honestly** — `rust-version = "1.95"` is currently
   asserted, not measured. Code uses edition 2024 + let-chains; build on
   the oldest plausible toolchain, then set `rust-version` to what
   actually compiles (or document "requires Rust ≥1.95" in README).
-- [ ] **CI workflow** — `.github/workflows` running
+- [x] **CI workflow** — `.github/workflows` running
   `cargo test`, `cargo clippy --all-targets -- -D warnings`,
   `cargo fmt --check` on Linux + macOS. (Sibling projects all have this;
   its absence is visible on day one.)
@@ -38,41 +38,41 @@ the audit.
 - [x] **`report` on a missing store silently succeeded** with
   "verified 0 dots". Now errors with the fix ("run serve first, or pass
   a path").
-- [ ] **Dashboard token error affordance** — with a token configured and
+- [x] **Dashboard token error affordance** — with a token configured and
   none entered, the error text lands inside the "dots:" counter.
   Make it an explicit "enter your token" hint instead.
-- [ ] **Scrub local paths from served HTML** — `containment_map.html`'s
+- [x] **Scrub local paths from served HTML** — `containment_map.html`'s
   changelog comment names a `Downloads/…(1).html` original. Harmless but
   looks unfinished in view-source on a public page.
 - [ ] **`reference/` warning** — the vendored Python dashboard uses the
   token-in-URL pattern this project deliberately diverged from. Add a
   one-line "legacy reference — do not deploy" banner at the top of
   `reference/README.md` so skimmers don't copy it.
-- [ ] **Screenshots in README** — containment map, dashboard mid-block,
+- [x] **Screenshots in README** — containment map, dashboard mid-block,
   and the `demo` S1–S10 terminal output. First-load trust is visual.
-- [ ] **`--help`/`-h`** — currently falls into "unknown command" + usage
+- [x] **`--help`/`-h`** — currently falls into "unknown command" + usage
   with exit 2 (works, reads like an error). Treat as a first-class help
   path with exit 0.
-- [ ] **`CHANGELOG.md`** — Unreleased section now; cuts the first-release
+- [x] **`CHANGELOG.md`** — Unreleased section now; cuts the first-release
   notes work in half later.
-- [ ] **Claims hygiene pass** — containment page lines like "real
+- [x] **Claims hygiene pass** — containment page lines like "real
   frontier labs today ≈ SL2" and the SL≥3 banner are the author's
   framing (glossary cites RAND tiers). Before public debate, keep the
   citations adjacent to the claims or soften to first-person framing.
-- [ ] **Startup log order** — heartbeat line prints before the replay
+- [x] **Startup log order** — heartbeat line prints before the replay
   line; swap so the story reads store → heartbeat → checklist → listen.
 
 ## P2 — nice to have at/after launch
 
-- [ ] Shell completions (`dotdna` subcommands) and/or a man page.
-- [ ] `SECURITY.md` — reporting channel + the honest threat model
+- [x] Shell completions (`dotdna` subcommands) and/or a man page.
+- [x] `SECURITY.md` — reporting channel + the honest threat model
   (demo-grade HTTP server; put TLS/access control in front).
-- [ ] Replit deploy guide for the Rust binary (the Python original's
+- [x] Replit deploy guide for the Rust binary (the Python original's
   home turf; current `reference/` config is Python-only).
 - [ ] macOS signed/notarized binary if distributing `.app`-adjacent
   assets (sibling recipe exists; needs a Developer ID).
-- [ ] Dashboard live streaming (SSE) replacing 4 s polling.
-- [ ] Accessibility pass on containment SVG (keyboard-focusable
+- [x] Dashboard live streaming (SSE) replacing 4 s polling.
+- [x] Accessibility pass on containment SVG (keyboard-focusable
   boundaries, `role`/`aria-label` on toggles).
 
 ## Already good on first load (verified in audit — keep)
@@ -89,3 +89,16 @@ the audit.
   it does not pollute the repo (store files are gitignored).
 - Python `clients/report_dot.py` and the original `reference/` client
   both work against the Rust server unchanged.
+
+## Sprint completion notes (2026-12-12)
+
+- MSRV measured: **Rust 1.88.0 passes all tests**; `rust-version = "1.88"`.
+- crates.io decision: **GitHub-first for v0.1.0.** The name `dotdna` is
+  currently unregistered on crates.io (API 404), so publishing remains
+  possible later; `cargo publish --dry-run` result recorded in the
+  release commit history. No crate was published in this sprint.
+- macOS notarization: **deferred deliberately** — this is a CLI binary,
+  not a bundled app; Gatekeeper friction is documented in the release
+  notes instead of pretending a bare-binary notarization flow exists.
+- SSE: implemented (`GET /stream`, header-authenticated fetch-stream in
+  the dashboard; polling removed).

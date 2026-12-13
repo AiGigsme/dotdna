@@ -644,6 +644,10 @@ fn serve_cmd() -> ExitCode {
     };
     let fence = Arc::new(Fence::seeded(store).with_alerts(alerts_from_env()));
     fence.replay();
+    println!(
+        "replayed {} dots from {path} (locks/spend/globals restored)",
+        fence.store_len()
+    );
     // Dead-man heartbeat (B3): external watchers alarm on staleness.
     let hb_secs: u64 = std::env::var("DOTDNA_HEARTBEAT_SECS")
         .ok()
@@ -666,10 +670,6 @@ fn serve_cmd() -> ExitCode {
         });
         println!("heartbeat -> {hb_path} every {hb_secs}s");
     }
-    println!(
-        "replayed {} dots from {path} (locks/spend/globals restored)",
-        fence.store_len()
-    );
     let cfg = config_from_env();
     println!("deploy checklist:");
     println!(
@@ -712,9 +712,25 @@ fn serve_cmd() -> ExitCode {
     }
 }
 
+const USAGE: &str = "usage: dotdna [demo|report [store]|verify [store]|serve|manager|\
+watch <log> [--budget USD] [--stop-cmd CMD]|alert-test]\n\
+\n\
+commands:\n\
+  demo        run S1-S10 live scenarios (default when no command given)\n\
+  serve       manager server: dashboard /, containment map /containment, /api/dot\n\
+  manager     alias for serve\n\
+  report      ledger report for a dot store (default dots.jsonl)\n\
+  verify      hash-chain verification only (exit 2 on tamper)\n\
+  watch       tail an external JSONL log, enforce budgets, optional stop cmd\n\
+  alert-test  fire a blocked dot through the configured alert sinks";
+
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().collect();
     match argv.get(1).map(String::as_str) {
+        Some("-h") | Some("--help") | Some("help") => {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
         None | Some("demo") => demo(),
         Some("report") => report_cmd(argv.get(2).map(String::as_str).unwrap_or("dots.jsonl")),
         Some("verify") => verify_cmd(argv.get(2).map(String::as_str).unwrap_or("dots.jsonl")),
@@ -722,9 +738,7 @@ fn main() -> ExitCode {
         Some("watch") => watch_cmd(&argv[2..]),
         Some("alert-test") => alert_test_cmd(),
         Some(other) => {
-            println!(
-                "usage: dotdna [demo|report [store]|verify [store]|serve|manager|watch <log> [--budget USD] [--stop-cmd CMD]|alert-test]"
-            );
+            println!("{USAGE}");
             println!("unknown command: {other}");
             ExitCode::from(2)
         }

@@ -2,9 +2,11 @@
 name = "dotdna"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.88"
 description = "DotDNA: built-in tracking, reviewable policy fence, and auto-lockdown for your own agent fleet"
 license = "MIT"
+repository = "https://github.com/AiGigsme/dotdna"
+documentation = "https://github.com/AiGigsme/dotdna/blob/main/docs/BLUEPRINT.md"
 
 [lib]
 name = "dotdna"

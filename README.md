@@ -24,7 +24,22 @@ cargo run -- report [dots.jsonl]   # ledger report: verify, counts, replayed loc
 cargo test
 ```
 
-Requires Rust (see `rust-version` in `Cargo.toml`). First build downloads
+![DotDNA dashboard: controls armed/ON and a blocked dot](assets/dashboard.jpg)
+
+![Containment map: six boundaries vs five adversary tiers](assets/containment.jpg)
+
+```text
+$ cargo run -- demo
+== S2 seeded skip rule: armed, then ON ==
+  ok   global off = pass(armed)
+  ok   skip ON blocks agent.net
+  ok   blocked dot fired an out-of-band alert
+== S4 budget $5 cap, $2/call: third call refused pre-spend ==
+  ok   call 3 blocked (expected only #3)
+DEMO OK — all scenarios passed
+```
+
+Requires Rust ≥ 1.88 (see `rust-version` in `Cargo.toml`; measured, not asserted). First build downloads
 three crates (`serde`, `serde_json`, `sha2`); after that everything runs
 offline — the dashboard and containment map are served from the binary
 itself, with no CDN or font dependencies.

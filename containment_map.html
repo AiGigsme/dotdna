@@ -1,6 +1,6 @@
 <!--
   Containment Map — DotDNA-updated copy (2026-12-12, blueprint M1).
-  Original: Downloads/containment_map(1).html (untouched).
+  Original standalone author copy (untouched; this copy is the one served by dotdna).
   Changelog vs original:
    * Google Fonts CDN removed — single-file now works offline/air-gapped
      (system-ui / ui-monospace stacks were already the fallback).
@@ -266,7 +266,7 @@
     </div>
     <div class="verdict" id="verdict"></div>
     <div class="noai" id="noai"></div>
-    <div class="realnote" style="margin-left:auto">real frontier labs today ≈ SL2 (below SL3)</div>
+    <div class="realnote" style="margin-left:auto">author's framing (see glossary): public frontier today ≈ SL2, below SL3</div>
   </div>
   <div class="bar2" style="border-top:0;padding-top:2px">
     <label>Scenario</label>
@@ -476,6 +476,9 @@ BOUNDARIES.forEach((b,i)=>{
   const info=el("circle",{class:"info",cx:x+30,cy:y-30,r:10});
   const infoI=el("text",{class:"info-i",x:x+30,y:y-26,"text-anchor":"middle"}); infoI.textContent="i";
   g.append(info,infoI); gBnd.appendChild(g); b.g=g;
+  g.setAttribute("tabindex","0"); g.setAttribute("role","button");
+  g.setAttribute("aria-label", b.short+" boundary — activate to toggle, i button for detail");
+  g.addEventListener("keydown",ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); document.getElementById("scn").value="0"; toggle(b.k); }});
   g.addEventListener("click",ev=>{ if(ev.target===info||ev.target===infoI){openPanel(b);return;}
     document.getElementById("scn").value="0"; toggle(b.k); });
 });
@@ -536,7 +539,7 @@ function updateVerdict(){
   const noai=document.getElementById("noai");
   if(noai){
     if(state.def>=3){ noai.classList.add("on");
-      noai.innerHTML=`<span class="npd"></span>No frontier AI is known to reach SL${state.def}`; }
+      noai.innerHTML=`<span class="npd"></span>Author's claim: no frontier AI is known to reach SL${state.def} (see glossary)`; }
     else noai.classList.remove("on");
   }
 }

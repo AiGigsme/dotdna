@@ -1,3 +1,8 @@
+> **LEGACY REFERENCE — do not deploy this Python dashboard pattern.**
+> It carries the token in the URL (`?t=`) and leaves `GET /api/state`
+> unauthenticated; the Rust server deliberately diverges from both.
+> Kept only as the compatibility contract the Rust API accepts.
+
 # Python reference originals (vendored 2026-12-12)
 
 `dotdna.py` (730 lines), `dot_auto.py`, `report_dot.py` — the user's original
