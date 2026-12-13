@@ -1,5 +1,7 @@
 # DotDNA
 
+[![CI](https://github.com/AiGigsme/dotdna/actions/workflows/ci.yml/badge.svg)](https://github.com/AiGigsme/dotdna/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/AiGigsme/dotdna)](https://github.com/AiGigsme/dotdna/releases/latest)
+
 **A tracking, reviewable, auto-lockdown fence for your own agents.**
 
 Every meaningful action emits a *dot* — a span carrying one constant trace
