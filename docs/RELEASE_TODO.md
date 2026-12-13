@@ -103,3 +103,8 @@ the audit.
   notes instead of pretending a bare-binary notarization flow exists.
 - SSE: implemented (`GET /stream`, header-authenticated fetch-stream in
   the dashboard; polling removed).
+- Windows (2026-12-13): CI windows-latest/MSVC green; verified on a real
+  Windows 10 PC (GNU toolchain): 40/40 tests, release build, demo,
+  serve+emit+status over HTTP, and `watch` budget trip executing a
+  stop command via `cmd /C` (`.bat` proof file created). Release asset
+  for Windows ships from the next tag.
